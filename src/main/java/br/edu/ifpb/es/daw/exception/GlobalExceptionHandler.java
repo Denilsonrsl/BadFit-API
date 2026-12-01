@@ -3,6 +3,7 @@ package br.edu.ifpb.es.daw.exception;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -50,6 +51,28 @@ public class GlobalExceptionHandler {
         erro.put("status", HttpStatus.BAD_REQUEST.value());
         erro.put("erro", "Erro de integridade no banco de dados");
         erro.put("mensagem", "Verifique se há campos duplicados ou relacionamentos inválidos.");
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(erro);
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> tratarConflitoDeVersao(ObjectOptimisticLockingFailureException ex) {
+        Map<String, Object> erro = new HashMap<>();
+        erro.put("dataHora", LocalDateTime.now());
+        erro.put("status", HttpStatus.CONFLICT.value());
+        erro.put("erro", "Conflito de versão");
+        erro.put("mensagem", "O registro foi alterado por outra pessoa. Recarregue os dados e tente novamente.");
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(erro);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, Object>> tratarArgumentoInvalido(IllegalArgumentException ex) {
+        Map<String, Object> erro = new HashMap<>();
+        erro.put("dataHora", LocalDateTime.now());
+        erro.put("status", HttpStatus.BAD_REQUEST.value());
+        erro.put("erro", "Requisição inválida");
+        erro.put("mensagem", ex.getMessage());
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(erro);
     }

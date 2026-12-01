@@ -12,6 +12,10 @@ public class Pagamento {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Bloqueio otimista: o JPA incrementa a versao a cada UPDATE e confere no WHERE
+    @Version
+    private Long version;
+
     private LocalDate dataPagamento;
 
     private LocalDate dataVencimento;
@@ -30,6 +34,14 @@ public class Pagamento {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getVersion() {
+        return version;
+    }
+
+    public void setVersion(Long version) {
+        this.version = version;
     }
 
     public LocalDate getDataPagamento() {
