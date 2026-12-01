@@ -72,6 +72,9 @@ A tabela `tb_usuario` guarda apenas a `foto_key` (caminho do objeto no bucket).
 
 Variáveis de ambiente necessárias (não versionar):
 
+DB_PASSWORD, S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
+
+
 SQL: `ALTER TABLE tb_usuario ADD COLUMN IF NOT EXISTS foto_key VARCHAR(255);`
 
 Endpoints:
