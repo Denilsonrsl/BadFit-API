@@ -77,6 +77,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(erro);
     }
 
+    @ExceptionHandler(ServicoIndisponivelException.class)
+    public ResponseEntity<Map<String, Object>> tratarServicoIndisponivel(ServicoIndisponivelException ex) {
+        Map<String, Object> erro = new HashMap<>();
+        erro.put("dataHora", LocalDateTime.now());
+        erro.put("status", HttpStatus.SERVICE_UNAVAILABLE.value());
+        erro.put("erro", "Serviço temporariamente indisponível");
+        erro.put("mensagem", "O banco de dados não respondeu e não há cópia guardada deste recurso. Tente novamente em instantes.");
+
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(erro);
+    }
+
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> tratarErroTipoParametro(MethodArgumentTypeMismatchException ex) {
         Map<String, Object> erro = new HashMap<>();
