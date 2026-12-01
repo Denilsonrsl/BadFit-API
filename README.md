@@ -64,18 +64,3 @@ curl http://localhost:8080/api/exercicios/1   # CACHE HIT (sem novo select)
 Invalidação: crie um exercício (`POST`), leia (`MISS`, `HIT`), altere com `PUT` (`INVALIDATE`) e leia de novo: deve vir o dado novo (`MISS`). Depois exclua com `DELETE` (`INVALIDATE`).
 
 Expiração: espere mais de 5 minutos após uma leitura e leia de novo: deve aparecer `CACHE MISS`.
-
-## ☁️ Object Store (Supabase Storage via protocolo S3)
-
-A API envia arquivos para um bucket privado (`badfit-files`) do Supabase Storage usando o protocolo S3 (AWS SDK v2).
-A tabela `tb_usuario` guarda apenas a `foto_key` (caminho do objeto no bucket).
-
-Variáveis de ambiente necessárias (não versionar):
-
-SQL: `ALTER TABLE tb_usuario ADD COLUMN IF NOT EXISTS foto_key VARCHAR(255);`
-
-Endpoints:
-- `POST   /api/usuarios/{id}/foto` (multipart, campo `arquivo`): envia a foto
-- `GET    /api/usuarios/{id}/foto`: URL assinada temporária (10 min)
-- `DELETE /api/usuarios/{id}/foto`: remove a foto
-- `POST/GET/DELETE /storage/...`: endpoints genéricos de upload/URL/remoção
