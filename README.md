@@ -38,6 +38,7 @@ O projeto está configurado para conectar ao **Supabase**. As credenciais podem 
 spring.datasource.url=${DB_URL}
 spring.datasource.username=${DB_USERNAME}
 spring.datasource.password=${DB_PASSWORD}
+```
 
 ## Cache-aside em `GET /api/exercicios/{id}`
 
@@ -82,3 +83,84 @@ Endpoints:
 - `GET    /api/usuarios/{id}/foto`: URL assinada temporária (10 min)
 - `DELETE /api/usuarios/{id}/foto`: remove a foto
 - `POST/GET/DELETE /storage/...`: endpoints genéricos de upload/URL/remoção
+
+## 🗃️ Tabelas das entidades
+
+O banco do Supabase tinha só as tabelas `tb_*` antigas (`schema.sql`). As entidades atuais (`Aluno`, `Instrutor`, `Plano`, `Matricula`, `Pagamento`, `Ficha`, `ItemFicha`) precisam das tabelas criadas em `src/main/resources/tabelas-entidades.sql`. Rode esse script uma vez no SQL Editor do Supabase (não altera nem apaga as `tb_*`). Como o projeto usa `ddl-auto=none`, o Hibernate não cria tabelas sozinho.
+
+## 🔐 Bloqueio otimista em `PUT /api/pagamentos/{id}` (ACID: isolamento)
+
+**Problema:** dois usuários abrem o mesmo pagamento, cada um altera e salva. Sem controle, o último a salvar apaga a alteração do primeiro sem aviso (*lost update*).
+
+**Solução:** `Pagamento` tem um campo `@Version Long version`. O banco guarda um número de versão por linha e ele sobe a cada alteração.
+
+1. O `GET` devolve o pagamento com a `version` atual.
+2. O `PUT` precisa enviar a `version` que o cliente leu.
+3. `PagamentoService.atualizar` compara com a versão do banco. Se forem diferentes, lança `ObjectOptimisticLockingFailureException`.
+4. Mesmo que duas requisições passem pela comparação ao mesmo tempo, o JPA grava com `UPDATE ... WHERE id = ? AND version = ?`. Se nenhuma linha for atualizada, o conflito também é detectado.
+5. O `GlobalExceptionHandler` traduz o conflito em **409 Conflict**. Se a `version` não for enviada, a resposta é **400**.
+
+**Por que otimista:** conflito em pagamento é raro, então ninguém é travado de antemão. Só se confere a versão na hora de gravar. No bloqueio pessimista (`SELECT ... FOR UPDATE`) a linha ficaria travada enquanto alguém edita.
+
+**Como validar** (API em `localhost:8080`):
+```bash
+# 1. cria: a resposta traz "version":0
+curl -s -X POST http://localhost:8080/api/pagamentos -H "Content-Type: application/json" -d '{"valorPago":100.0,"status":"PENDENTE"}'
+
+# 2. atualiza com a versão lida: 200, e a versão sobe para 1
+curl -s -X PUT http://localhost:8080/api/pagamentos/1 -H "Content-Type: application/json" -d '{"version":0,"valorPago":100.0,"status":"PAGO"}'
+
+# 3. repete com a versão antiga (0): 409 "Conflito de versão"
+curl -s -X PUT http://localhost:8080/api/pagamentos/1 -H "Content-Type: application/json" -d '{"version":0,"valorPago":999.0,"status":"PENDENTE"}'
+
+# limpeza
+curl -s -X DELETE http://localhost:8080/api/pagamentos/1
+```
+(troque o `1` pelo `id` devolvido no passo 1, se for outro).
+
+## ⚡ Disponibilidade e baixa latência em `GET /api/planos/{id}` (CAP / BASE / PACELC)
+
+Esta leitura prioriza **responder rápido e continuar respondendo**, mesmo que o dado esteja um pouco desatualizado (consistência eventual).
+
+`PlanoService.buscarPorId` segue esta ordem:
+1. **Cópia recente em memória** (TTL padrão de 5 minutos): responde sem ir ao banco (`CACHE HIT`).
+2. **Sem cópia recente:** consulta o banco com **tempo limite de 2 segundos** e guarda o resultado (`CACHE MISS`).
+3. **Banco falhou ou demorou além do limite:** devolve a **última cópia conhecida**, mesmo velha (`STALE`). É a escolha por disponibilidade.
+4. **Banco indisponível e nenhuma cópia guardada:** **503 Service Unavailable** com mensagem clara, em vez de erro genérico.
+
+**Read-your-writes:** ao criar ou editar um plano, o cache recebe o valor novo na hora, então quem escreveu não lê o valor antigo. Ao excluir, a cópia é removida.
+
+O TTL pode ser mudado com `planos.cache.ttl-segundos` (variável de ambiente `PLANOS_CACHE_TTL_SEGUNDOS`).
+
+### Escolha por operação
+
+A aula mostra que a escolha entre consistência e disponibilidade é de projeto e feita **por operação**. O projeto usa um único Postgres, então aqui isso é aplicado como decisão sobre o que fazer quando o banco falha ou demora.
+
+| Operação | Prioridade | Na falha ou concorrência | Termos da aula |
+|---|---|---|---|
+| `PUT /api/pagamentos/{id}` | Consistência | Recusa com 409 em vez de sobrescrever | ACID (isolamento), C |
+| `GET /api/planos/{id}` | Disponibilidade e latência | Responde com a última cópia conhecida | AP, BASE, EL (PACELC) |
+
+Dinheiro precisa ser exato, então o pagamento recusa o conflito. O catálogo de planos muda pouco e segundos de atraso custam pouco, então o plano prefere responder.
+
+**Como validar** (use `PLANOS_CACHE_TTL_SEGUNDOS=5` ao subir a API, para o cache vencer rápido):
+```bash
+curl -s -X POST http://localhost:8080/api/planos -H "Content-Type: application/json" -d '{"nome":"Plano Teste AP","valor":99.9,"duracao":30}'
+curl -s http://localhost:8080/api/planos/1   # CACHE HIT (log da API)
+```
+Espere mais de 5 segundos e simule o banco fora do ar no SQL Editor (**só em ambiente de teste**; sempre desfaça depois):
+```sql
+ALTER TABLE plano RENAME TO plano_tmp;
+```
+```bash
+curl -s http://localhost:8080/api/planos/1     # ainda responde: STALE (log da API)
+curl -s http://localhost:8080/api/planos/999   # 503: nunca foi lido, não há cópia
+```
+```sql
+ALTER TABLE plano_tmp RENAME TO plano;
+```
+
+**Limitações**
+- O cache vive na memória de cada instância e se perde ao reiniciar. Com várias instâncias, cada uma teria o seu, e um cache compartilhado (ex.: Redis) seria o próximo passo.
+- A cópia antiga só é usada quando o banco falha. Alterações feitas direto no banco (fora da API) só aparecem depois do TTL.
+- A consulta com tempo limite roda em outra thread (`CompletableFuture`). A thread pode continuar esperando o banco depois que a API já respondeu.
