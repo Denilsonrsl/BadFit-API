@@ -6,6 +6,7 @@ import br.edu.ifpb.es.daw.repository.PagamentoRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -26,6 +27,8 @@ public class PagamentoService {
     }
 
     public Pagamento salvar(Pagamento pagamento) {
+        // A versao e controlada pelo JPA: todo pagamento novo comeca zerado
+        pagamento.setVersion(null);
         return repository.save(pagamento);
     }
 
@@ -38,6 +41,16 @@ public class PagamentoService {
 
         if (pagamento == null) {
             return null;
+        }
+
+        // Bloqueio otimista: a versao enviada tem que ser a mesma que esta no banco.
+        // Se outra pessoa salvou antes, a versao mudou e a atualizacao e recusada (409).
+        if (pagamentoAtualizado.getVersion() == null) {
+            throw new IllegalArgumentException("Informe a versão (version) lida do pagamento.");
+        }
+
+        if (!pagamentoAtualizado.getVersion().equals(pagamento.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(Pagamento.class, id);
         }
 
         pagamento.setDataPagamento(pagamentoAtualizado.getDataPagamento());
