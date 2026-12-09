@@ -164,3 +164,7 @@ ALTER TABLE plano_tmp RENAME TO plano;
 - O cache vive na memória de cada instância e se perde ao reiniciar. Com várias instâncias, cada uma teria o seu, e um cache compartilhado (ex.: Redis) seria o próximo passo.
 - A cópia antiga só é usada quando o banco falha. Alterações feitas direto no banco (fora da API) só aparecem depois do TTL.
 - A consulta com tempo limite roda em outra thread (`CompletableFuture`). A thread pode continuar esperando o banco depois que a API já respondeu.
+
+## LLM Wiki dos laboratorios
+
+Ver a pasta `llm-wiki/` (padrao OKF, ideia de Karpathy).
